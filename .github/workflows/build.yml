@@ -1,23 +1,24 @@
 
-name: Build Sachio System Care APK
+name: Build Sachio System Care
 
 on:
   push:
-    branches:
-      - main
-      - master
+    branches: [main, master]
   workflow_dispatch:
+
+permissions:
+  contents: read
 
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 40
 
     steps:
-      - name: Checkout Repository
+      - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Setup Java 17
+      - name: Setup Java
         uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -28,33 +29,50 @@ jobs:
         with:
           gradle-version: '8.9'
 
-      - name: Extract Project ZIP
+      - name: Extract ZIP
         run: |
-          ZIP=$(find . -maxdepth 1 -name 'SachioSystemCare*.zip' | sort | tail -1)
+          ZIP=$(find . -maxdepth 1 -name 'SachioSystemCare*.zip' | head -1)
 
           if [ -z "$ZIP" ]; then
-            echo "Project ZIP tidak ditemukan!"
+            echo "ZIP tidak ditemukan!"
             exit 1
           fi
-
-          echo "Extracting: $ZIP"
 
           mkdir -p extracted
           unzip -q "$ZIP" -d extracted
 
-          PROJECT=$(find extracted -name settings.gradle.kts -printf '%h\n' | head -1)
+          PROJECT=$(find extracted -name settings.gradle.kts \
+            -printf '%h\n' | head -1)
 
           if [ -z "$PROJECT" ]; then
-            echo "Gradle project tidak ditemukan!"
+            echo "Project Gradle tidak ditemukan!"
             exit 1
           fi
 
-          echo "PROJECT_DIR=$PROJECT" >> $GITHUB_ENV
+          echo "PROJECT_DIR=$PROJECT" >> "$GITHUB_ENV"
 
       - name: Build Debug APK
         run: |
           cd "$PROJECT_DIR"
-          gradle :app:assembleDebug --stacktrace
+
+          for attempt in 1 2 3; do
+            echo "Build attempt $attempt"
+
+            if gradle :app:assembleDebug \
+              --no-daemon \
+              --refresh-dependencies \
+              --stacktrace; then
+              exit 0
+            fi
+
+            if [ "$attempt" -lt 3 ]; then
+              echo "Build gagal. Mencoba ulang..."
+              sleep 20
+            fi
+          done
+
+          echo "Build gagal setelah 3 percobaan."
+          exit 1
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
